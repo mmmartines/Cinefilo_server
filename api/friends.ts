@@ -45,6 +45,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           name: friendProfile.name,
           tag: friendProfile.tag,
           stats: friendProfile.stats,
+          avatar_url: friendProfile.avatar_url || null,
+          equipped_cosmetics: friendProfile.equipped_cosmetics || {},
           watched_movies: friendProfile.watched_movies || [],
         }
       });
@@ -76,6 +78,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         name: p.name,
         tag: p.tag,
         avatar_url: p.avatar_url || null,
+        equipped_cosmetics: p.equipped_cosmetics || {},
         isMe: p.supabase_id === user.id,
         total_movies: p.stats?.total_movies || 0,
         total_minutes: p.stats?.total_minutes || 0,

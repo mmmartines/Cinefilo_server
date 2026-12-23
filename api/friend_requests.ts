@@ -29,13 +29,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Populate user info for received requests (who sent them)
       const receivedPopulated = await Promise.all(received.map(async (r: any) => {
         const sender = await usersCollection.findOne({ supabase_id: r.from_user_id });
-        return { ...r, sender_name: sender?.name, sender_nickname: sender?.nickname, sender_avatar: sender?.avatar_url };
+        return { ...r, sender_name: sender?.name, sender_nickname: sender?.nickname, sender_avatar: sender?.avatar_url, sender_cosmetics: sender?.equipped_cosmetics || {} };
       }));
 
       // Populate user info for sent requests (to whom they were sent)
       const sentPopulated = await Promise.all(sent.map(async (r: any) => {
         const receiver = await usersCollection.findOne({ supabase_id: r.to_user_id });
-        return { ...r, receiver_name: receiver?.name, receiver_nickname: receiver?.nickname, receiver_avatar: receiver?.avatar_url };
+        return { ...r, receiver_name: receiver?.name, receiver_nickname: receiver?.nickname, receiver_avatar: receiver?.avatar_url, receiver_cosmetics: receiver?.equipped_cosmetics || {} };
       }));
 
       return res.status(200).json({ success: true, data: { received: receivedPopulated, sent: sentPopulated } });

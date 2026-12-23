@@ -91,6 +91,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (!parsed.success) return res.status(400).json({ error: 'Dados de personalização inválidos.' });
         const result = await equipStoreItem(user.id, parsed.data.item_id, parsed.data.slot as StoreSlot);
         if (!result.ok) return res.status(economyStatus(result.reason)).json({ error: result.reason });
+        await db.collection('users').updateOne(
+          { supabase_id: user.id },
+          { $set: { equipped_cosmetics: result.wallet.equipped, updated_at: new Date().toISOString() } },
+        );
         return res.status(200).json({ success: true, data: result.wallet });
       }
       return res.status(400).json({ error: 'Ação de economia inválida.' });

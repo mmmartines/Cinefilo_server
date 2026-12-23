@@ -30,7 +30,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (req.method === 'GET') {
       const tab = req.query.tab as string || 'social';
-      const page = parseInt(req.query.page as string || '1', 10);
+      const page = Number.parseInt(req.query.page as string || '1', 10);
       const limit = 10;
       
       let query: any = {};
@@ -98,13 +98,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const userIds = [...new Set(activities.map((a: any) => a.user_id))];
       const latestProfiles = await usersCollection.find({ supabase_id: { $in: userIds } }).toArray();
       const avatarMap: Record<string, string> = {};
+      const cosmeticsMap: Record<string, any> = {};
       latestProfiles.forEach((p: any) => {
         if (p.avatar_url) avatarMap[p.supabase_id] = p.avatar_url;
+        cosmeticsMap[p.supabase_id] = p.equipped_cosmetics || {};
       });
 
       const updatedActivities = activities.map((act: any) => ({
         ...act,
-        user_avatar: avatarMap[act.user_id] || act.user_avatar || null
+        user_avatar: avatarMap[act.user_id] || act.user_avatar || null,
+        user_cosmetics: cosmeticsMap[act.user_id] || {},
       }));
 
       return res.status(200).json({ success: true, data: updatedActivities });

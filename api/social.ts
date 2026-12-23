@@ -253,6 +253,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   } catch (error: any) {
     console.error('Erro na API /social:', error);
-    return res.status(401).json({ error: error.message || 'Não autorizado' });
+    const authErrors = new Set(['Cabeçalho Authorization ausente', 'Token inválido ou expirado']);
+    const isAuthError = authErrors.has(error?.message);
+    return res.status(isAuthError ? 401 : 500).json({
+      error: isAuthError ? error.message : 'Não foi possível concluir a operação. Tente novamente mais tarde.',
+    });
   }
 }

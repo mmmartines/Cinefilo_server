@@ -4,12 +4,30 @@ import { type StoreSlot, type TicketSource, type WalletState, STORE_CATALOG } fr
 
 type AnyRecord = Record<string, any>;
 
+let collectionsReady: Promise<void> | undefined;
+
 async function ensureCollections() {
-  const existing = await db.listCollections();
-  const names = existing.map((collection: AnyRecord) => collection.name);
-  for (const name of ['ticket_wallets', 'ticket_ledger']) {
-    if (!names.includes(name)) await db.createCollection(name);
+  if (!collectionsReady) {
+    collectionsReady = (async () => {
+      const existing = await db.listCollections();
+      const names = new Set(existing.map((collection: AnyRecord) => collection.name));
+      for (const name of ['ticket_wallets', 'ticket_ledger']) {
+        if (names.has(name)) continue;
+        try {
+          await db.createCollection(name);
+        } catch (error) {
+          // Serverless instances can race while creating a collection. Astra may
+          // report the existing auto-index name instead of the collection name.
+          const latest = await db.listCollections();
+          if (!latest.some((collection: AnyRecord) => collection.name === name)) throw error;
+        }
+      }
+    })().catch((error) => {
+      collectionsReady = undefined;
+      throw error;
+    });
   }
+  return collectionsReady;
 }
 
 function transactionId(userId: string, source: TicketSource, sourceId: string) {

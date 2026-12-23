@@ -9,6 +9,6 @@ if (!endpoint || !token) {
 
 // Inicializa o cliente do Astra DB
 const client = new DataAPIClient(token);
-const db = client.db(endpoint);
+const db = client.db(endpoint, { keyspace: process.env.ASTRA_DB_KEYSPACE || 'cinefilo' });
 
 export { db };

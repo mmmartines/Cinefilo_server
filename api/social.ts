@@ -2,6 +2,27 @@ import { VercelRequest, VercelResponse } from '@vercel/node';
 import { authenticateUser } from '../utils/supabase';
 import { db } from '../utils/astra';
 import { z } from 'zod';
+import { STORE_CATALOG, type StoreSlot } from '../utils/economy';
+import { applyTicketTransaction, equipStoreItem, getTicketWallet, getWalletHistory } from '../utils/ticketWallet';
+
+const economyPurchaseSchema = z.object({
+  action: z.literal('purchase'),
+  item_id: z.string().min(1).max(80),
+  idempotency_key: z.string().regex(/^[a-zA-Z0-9:_-]{16,128}$/),
+});
+
+const economyEquipSchema = z.object({
+  action: z.literal('equip'),
+  item_id: z.string().min(1).max(80).nullable(),
+  slot: z.enum(['frame', 'background', 'accent', 'animation', 'title']),
+});
+
+function economyStatus(reason?: string) {
+  if (reason === 'insufficient_tickets' || reason === 'already_owned' || reason === 'idempotency_conflict') return 409;
+  if (reason === 'item_not_owned') return 403;
+  if (reason === 'item_unavailable') return 404;
+  return 400;
+}
 
 const createClubSchema = z.object({
   name: z.string().min(3).max(50),
@@ -49,6 +70,31 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const user = await authenticateUser(req);
     const { route } = req.query; // ?route=clubs ou ?route=swipes
+
+    if (route === 'economy') {
+      if (req.method === 'GET') {
+        const [wallet, history] = await Promise.all([getTicketWallet(user.id), getWalletHistory(user.id)]);
+        return res.status(200).json({ success: true, data: { ...wallet, history, catalog: STORE_CATALOG, ads: { enabled: false, reason: 'provider_not_configured' } } });
+      }
+      if (req.method !== 'POST') return res.status(405).json({ error: 'Method Not Allowed' });
+      if (req.body?.action === 'purchase') {
+        const parsed = economyPurchaseSchema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: 'Dados de compra inválidos.' });
+        const item = STORE_CATALOG.find((candidate) => candidate.id === parsed.data.item_id);
+        if (!item) return res.status(404).json({ error: 'Item indisponível.' });
+        const result = await applyTicketTransaction({ userId: user.id, source: 'store_purchase', sourceId: parsed.data.idempotency_key, amount: -item.price, itemId: item.id, metadata: { item_id: item.id } });
+        if ('reason' in result && result.reason) return res.status(economyStatus(result.reason)).json({ error: result.reason, data: result.wallet });
+        return res.status(200).json({ success: true, duplicate: result.duplicate, data: result.wallet });
+      }
+      if (req.body?.action === 'equip') {
+        const parsed = economyEquipSchema.safeParse(req.body);
+        if (!parsed.success) return res.status(400).json({ error: 'Dados de personalização inválidos.' });
+        const result = await equipStoreItem(user.id, parsed.data.item_id, parsed.data.slot as StoreSlot);
+        if (!result.ok) return res.status(economyStatus(result.reason)).json({ error: result.reason });
+        return res.status(200).json({ success: true, data: result.wallet });
+      }
+      return res.status(400).json({ error: 'Ação de economia inválida.' });
+    }
 
     // =====================================
     // ROTA: SWIPES (MATCH DE FILMES)
@@ -203,7 +249,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       return res.status(405).json({ error: 'Method Not Allowed' });
     }
 
-    return res.status(400).json({ error: 'Rota não especificada. Use ?route=swipes ou ?route=clubs' });
+    return res.status(400).json({ error: 'Rota não especificada. Use ?route=swipes, ?route=clubs ou ?route=economy' });
 
   } catch (error: any) {
     console.error('Erro na API /social:', error);

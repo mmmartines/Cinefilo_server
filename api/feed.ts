@@ -50,13 +50,49 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // AstraDB Data API uses options for sort and limit
       // $skip is supported for pagination, but it's expensive.
       // We will fetch up to limit * page, then slice it in memory since Data API handles small sets fast.
-      const cursor = await feedCollection.find(
-        query,
-        { sort: { created_at: -1 }, limit: page * limit }
-      );
-      
-      let activities = await cursor.toArray();
-      // Emulação de skip
+      let activities: any[] = [];
+      try {
+        const cursor = await feedCollection.find(
+          query,
+          { sort: { created_at: -1 }, limit: page * limit }
+        );
+        activities = await cursor.toArray();
+      } catch (feedError) {
+        if (tab !== 'me') throw feedError;
+        console.error('Não foi possível ler posts; usando histórico assistido do perfil.', feedError);
+      }
+
+      if (tab === 'me') {
+        const representedMovieIds = new Set(
+          activities
+            .filter((activity: any) => activity.movie_id != null)
+            .map((activity: any) => String(activity.movie_id))
+        );
+        const watchedMovies = Array.isArray(userProfile.watched_movies) ? userProfile.watched_movies : [];
+        const historyActivities = watchedMovies
+          .filter((movie: any) => movie?.status === 'watched' && (movie.movieId ?? movie.id) != null)
+          .filter((movie: any) => !representedMovieIds.has(String(movie.movieId ?? movie.id)))
+          .map((movie: any) => ({
+            _id: `history-${movie.movieId ?? movie.id}`,
+            user_id: user.id,
+            user_name: userProfile.name || 'Usuário',
+            user_avatar: userProfile.avatar_url || null,
+            movie_id: movie.movieId ?? movie.id,
+            movie_title: movie.title || 'Filme assistido',
+            movie_poster: movie.poster_path || movie.poster || null,
+            action: Number(movie.rating) > 0 || movie.review ? 'rated' : 'watched',
+            rating: movie.rating || null,
+            review: movie.review || null,
+            has_spoiler: Boolean(movie.has_spoiler),
+            reactions: [],
+            created_at: movie.addedAt || movie.watched_at || movie.updated_at || userProfile.created_at || new Date(0).toISOString(),
+          }));
+        activities = [...activities, ...historyActivities].sort(
+          (a: any, b: any) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+        );
+      }
+
+      // Emulação de skip após unir posts do feed ao histórico do perfil.
       activities = activities.slice((page - 1) * limit, page * limit);
       
       const userIds = [...new Set(activities.map((a: any) => a.user_id))];
